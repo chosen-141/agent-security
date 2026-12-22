@@ -5,7 +5,9 @@ package observability
 
 import (
 	"context"
+	"math"
 	"strconv"
+	"time"
 
 	"github.com/solongate/agent-security/packages/cli/cliutil"
 	"github.com/solongate/agent-security/packages/core/client"
@@ -98,7 +100,16 @@ func RunStats(ctx context.Context, c *client.Client, p cliutil.ParsedArgs) (int,
 		return 0, nil
 
 	case "drift":
-		d, err := c.Stats.Drift(ctx, p.FlagNum("days"))
+		days, err := p.PositiveCount("days", 0)
+		if err != nil {
+			return cliutil.UsageErr("stats drift: " + err.Error())
+		}
+		// Drift compares two consecutive windows in Unix milliseconds.
+		const maxDays = math.MaxInt64 / (2 * int64(24*time.Hour/time.Millisecond))
+		if int64(days) > maxDays {
+			return cliutil.UsageErr("stats drift: --days must be at most " + strconv.FormatInt(maxDays, 10))
+		}
+		d, err := c.Stats.Drift(ctx, days)
 		if err != nil {
 			return 1, err
 		}

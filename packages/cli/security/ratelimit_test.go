@@ -365,3 +365,31 @@ func TestRunRateLimitSet(t *testing.T) {
 		}
 	})
 }
+
+func TestInvalidLimitCannotPartlyApplyAChange(t *testing.T) {
+	ctx := context.Background()
+	c := client.New()
+	before, err := c.Settings.GetSecurityLayers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"", "=oops", "=3.9", "=NaN", "=99999999999999999999"} {
+		p := cliutil.Parse([]string{"set", "--minute", "73", "--hour" + value})
+		out := captureOutput(t, func() {
+			code, err := RunRateLimit(ctx, c, p)
+			if code != 1 || err != nil {
+				t.Errorf("hour%q: got (%d, %v), want usage error", value, code, err)
+			}
+		})
+		if !strings.Contains(out, "--hour") {
+			t.Errorf("missing --hour in usage error: %q", out)
+		}
+	}
+	after, err := c.Settings.GetSecurityLayers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Layers.RateLimit != before.Layers.RateLimit {
+		t.Errorf("limits changed on invalid input: %+v", after.Layers.RateLimit)
+	}
+}

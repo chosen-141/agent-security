@@ -129,29 +129,21 @@ func RunRateLimit(ctx context.Context, c *client.Client, p cliutil.ParsedArgs) (
 		return 0, nil
 
 	case "set":
-		minute, hasMinute := p.FlagNumOK("minute")
-		hour, hasHour := p.FlagNumOK("hour")
-		day, hasDay := p.FlagNumOK("day")
-		mode := p.FlagStr("mode")
-		if !hasMinute && !hasHour && !hasDay && mode == "" {
-			return cliutil.UsageErr("Usage: ratelimit set --minute N [--hour N] [--day N] [--mode off|detect|block]")
+		minute, err := p.PositiveCount("minute", 0)
+		if err != nil {
+			return cliutil.UsageErr("ratelimit set: " + err.Error())
 		}
-
-		// Reject bad input before the round trip: a typo'd mode or a non-positive
-		// limit is a usage error, and the server should never see it (#135).
-		for _, limit := range []struct {
-			flag  string
-			value int
-			set   bool
-		}{
-			{"minute", minute, hasMinute},
-			{"hour", hour, hasHour},
-			{"day", day, hasDay},
-		} {
-			if limit.set && limit.value <= 0 {
-				return cliutil.UsageErr("ratelimit set --" + limit.flag +
-					": the limit must be a positive number, got " + strconv.Itoa(limit.value))
-			}
+		hour, err := p.PositiveCount("hour", 0)
+		if err != nil {
+			return cliutil.UsageErr("ratelimit set: " + err.Error())
+		}
+		day, err := p.PositiveCount("day", 0)
+		if err != nil {
+			return cliutil.UsageErr("ratelimit set: " + err.Error())
+		}
+		mode := p.FlagStr("mode")
+		if minute == 0 && hour == 0 && day == 0 && mode == "" {
+			return cliutil.UsageErr("Usage: ratelimit set --minute N [--hour N] [--day N] [--mode off|detect|block]")
 		}
 		nextMode := client.LayerMode("")
 		if mode != "" {
@@ -170,13 +162,13 @@ func RunRateLimit(ctx context.Context, c *client.Client, p cliutil.ParsedArgs) (
 		if mode != "" {
 			next.RateLimit.Mode = nextMode
 		}
-		if hasMinute {
+		if minute != 0 {
 			next.RateLimit.PerMinute = minute
 		}
-		if hasHour {
+		if hour != 0 {
 			next.RateLimit.PerHour = hour
 		}
-		if hasDay {
+		if day != 0 {
 			next.RateLimit.PerDay = day
 		}
 		saved, err := c.Settings.SetSecurityLayers(ctx, next)

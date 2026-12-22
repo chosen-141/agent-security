@@ -240,23 +240,32 @@ func (p *Settings) Update(msg tea.Msg, ctx tui.PanelContext) (tui.Panel, tea.Cmd
 	p.apply(ctx)
 	switch m := msg.(type) {
 	case setLocalMsg:
+		if m.genTag != p.tag() {
+			return p, nil
+		}
 		p.localErr = m.err
 		if m.err == nil {
 			p.local, p.haveLocal = m.data, true
 		}
 	case setGuardMsg:
+		if m.genTag != p.tag() {
+			return p, nil
+		}
 		p.guardErr = m.err
 		if m.err == nil {
 			p.guard, p.haveGuard = m.data, true
 		}
 	case setSelfMsg:
+		if m.genTag != p.tag() {
+			return p, nil
+		}
 		p.selfErr = m.err
 		if m.err == nil {
 			p.selfProt, p.haveSelf = m.data, true
 		}
 
 	case setProtectedMsg:
-		if m.tok != p.tok {
+		if m.genTag != p.tag() {
 			return p, nil
 		}
 		p.protected = m.rows

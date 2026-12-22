@@ -25,22 +25,21 @@ func (p *Settings) View(ctx tui.PanelContext) string {
 	return clip(p.viewList(), p.cols, p.rows)
 }
 
-func (p *Settings) firstError() error {
-	for _, e := range []error{p.localErr, p.guardErr, p.selfErr} {
-		if e != nil {
-			return e
-		}
+func (p *Settings) loadError(kind string) error {
+	switch kind {
+	case "guard":
+		return p.guardErr
+	case "self":
+		return p.selfErr
+	case "ll-enabled", "ll-path":
+		return p.localErr
 	}
 	return nil
 }
 
 func (p *Settings) viewList() string {
-	loading := !p.haveLocal && !p.haveGuard && !p.haveSelf && p.firstError() == nil
-	raw := p.firstError()
-
-	err := raw
-	if err != nil || loading {
-		return dataView(loading, err, false, "", "")
+	if !p.haveLocal && !p.haveGuard && !p.haveSelf && p.localErr == nil && p.guardErr == nil && p.selfErr == nil {
+		return dataView(true, nil, false, "", "")
 	}
 
 	rows := p.allRows()
@@ -231,6 +230,10 @@ func (p *Settings) rowLine(r setRow, isCur bool) string {
 
 	case "guard":
 		l.put(pad("guard", 11), stDim)
+		if err := p.loadError(r.kind); err != nil {
+			l.put("✗ "+errText(err)+" · r retries", stBad)
+			break
+		}
 		if !p.haveGuard {
 			l.put("…", stDim)
 			break
@@ -251,6 +254,10 @@ func (p *Settings) rowLine(r setRow, isCur bool) string {
 
 	case "self":
 		l.put(pad("self-prot", 11), stDim)
+		if err := p.loadError(r.kind); err != nil {
+			l.put("✗ "+errText(err)+" · r retries", stBad)
+			break
+		}
 		if p.haveSelf {
 			txt, st := onOff(p.selfProt)
 			l.put(txt, st)
@@ -274,14 +281,30 @@ func (p *Settings) rowLine(r setRow, isCur bool) string {
 
 	case "ll-enabled":
 		l.put(pad("enabled", 11), stDim)
-		txt, st := onOff(p.haveLocal && p.local.Enabled)
+		if err := p.loadError(r.kind); err != nil {
+			l.put("✗ "+errText(err)+" · r retries", stBad)
+			break
+		}
+		if !p.haveLocal {
+			l.put("…", stDim)
+			break
+		}
+		txt, st := onOff(p.local.Enabled)
 		l.put(txt, st)
 		l.put("   enter toggles", stDim)
 
 	case "ll-path":
 		l.put(pad("path", 11), stDim)
+		if err := p.loadError(r.kind); err != nil {
+			l.put("✗ "+errText(err)+" · r retries", stBad)
+			break
+		}
+		if !p.haveLocal {
+			l.put("…", stDim)
+			break
+		}
 		switch {
-		case !p.haveLocal || p.local.Path == "":
+		case p.local.Path == "":
 			l.put("not set, enter to edit", stDim)
 		case p.local.Enabled && !p.llSetting.UsableHere:
 

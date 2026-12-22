@@ -137,6 +137,9 @@ solongate range short            every commit on the branch
 solongate range long             tagged releases only, reliable (the default)
 ```
 
+If one Settings lookup fails, its rows show the error and the other
+settings stay available. Press `r` to reload before changing a failed row.
+
 ## Supported agents
 
 <table cellspacing="0" cellpadding="0" border="0" align="center">

@@ -251,3 +251,43 @@ func TestRunStatsUnknownSub(t *testing.T) {
 		t.Errorf("output missing unknown-subcommand message:\n%s", out)
 	}
 }
+func TestCountsRejectInvalidInputsBeforeReadingRecords(t *testing.T) {
+	newHome(t)
+	for _, tc := range []struct {
+		name, flag string
+		run        func(context.Context, *client.Client, cliutil.ParsedArgs) (int, error)
+		args       []string
+	}{
+		{"audit", "limit", RunAudit, nil},
+		{"trace", "limit", RunTrace, nil},
+		{"stats", "days", RunStats, []string{"drift"}},
+	} {
+		for _, value := range []string{"", "=0", "=-1", "=5.75", "=NaN", "=1e300", "=18446744073709551616"} {
+			t.Run(tc.name+value, func(t *testing.T) {
+				argv := append(tc.args, "--"+tc.flag+value)
+				out := captureFD(t, 2, func() {
+					code, err := tc.run(context.Background(), client.New(), cliutil.Parse(argv))
+					if code != 1 || err != nil {
+						t.Errorf("got (%d, %v), want usage error", code, err)
+					}
+				})
+				if !strings.Contains(out, "--"+tc.flag) {
+					t.Errorf("missing flag in usage error: %q", out)
+				}
+			})
+		}
+	}
+}
+
+func TestDriftRejectsOverflowOfPreviousWindow(t *testing.T) {
+	out := captureFD(t, 2, func() {
+		args := cliutil.Parse([]string{"drift", "--days", "60000000000"})
+		code, err := RunStats(context.Background(), client.New(), args)
+		if code != 1 || err != nil {
+			t.Errorf("got (%d, %v), want usage error", code, err)
+		}
+	})
+	if !strings.Contains(out, "--days") {
+		t.Errorf("missing --days in usage error: %q", out)
+	}
+}

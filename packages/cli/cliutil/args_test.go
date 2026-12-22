@@ -3,7 +3,11 @@
 
 package cliutil
 
-import "testing"
+import (
+	"math"
+	"strconv"
+	"testing"
+)
 
 func TestParsePositionals(t *testing.T) {
 	p := Parse([]string{"foo", "bar", "baz"})
@@ -105,6 +109,12 @@ func TestFlagNum(t *testing.T) {
 		wantOK bool
 	}{
 		{"valid int", []string{"--n", "42"}, "n", 42, true},
+		{"max int", []string{"--n", strconv.Itoa(math.MaxInt)}, "n", math.MaxInt, true},
+		{"min int", []string{"--n", strconv.Itoa(math.MinInt)}, "n", math.MinInt, true},
+		{"just above max", []string{"--n", strconv.FormatUint(uint64(math.MaxInt)+1, 10)}, "n", 0, false},
+		{"just below min", []string{"--n", "-" + strconv.FormatUint(uint64(math.MaxInt)+2, 10)}, "n", 0, false},
+		{"overflow", []string{"--n", "1e30"}, "n", 0, false},
+		{"underflow", []string{"--n", "-1e30"}, "n", 0, false},
 		{"valid float", []string{"--n", "3.9"}, "n", 3, true},
 		{"empty string", []string{"--n="}, "n", 0, false},
 		{"non numeric", []string{"--n", "abc"}, "n", 0, false},

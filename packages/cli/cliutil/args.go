@@ -4,6 +4,8 @@
 package cliutil
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -69,11 +71,31 @@ func (p ParsedArgs) FlagNumOK(name string) (int, bool) {
 	if s == "" {
 		return 0, false
 	}
+	// Parse decimal integers exactly, including MaxInt, which rounds up as a float64.
+	if n, err := strconv.Atoi(s); err == nil {
+		return n, true
+	} else if errors.Is(err, strconv.ErrRange) {
+		return 0, false
+	}
 	n, err := strconv.ParseFloat(s, 64)
-	if err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
+	if err != nil || math.IsNaN(n) || n < float64(math.MinInt) || n >= -float64(math.MinInt) {
 		return 0, false
 	}
 	return int(n), true
+}
+
+// PositiveCount returns fallback only for an omitted flag. A supplied count
+// must fit an int exactly, so a bad flag cannot silently change just part of
+// a command or select the default instead.
+func (p ParsedArgs) PositiveCount(name string, fallback int) (int, error) {
+	if _, present := p.flags[name]; !present {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(p.FlagStr(name))
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("--%s must be a positive integer up to %d", name, math.MaxInt)
+	}
+	return n, nil
 }
 
 func (p ParsedArgs) FlagBool(name string) bool {

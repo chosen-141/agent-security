@@ -385,3 +385,39 @@ func TestSecurityInsightsDefaultsDaysWhenNotPositive(t *testing.T) {
 		t.Errorf("days = %v, want the default of 7", out["days"])
 	}
 }
+
+func TestStatsWindowEndsAtTheReportingTime(t *testing.T) {
+	newHome(t)
+	// A clock correction can leave future entries in the log. History should retain them.
+	writeLogLines(t,
+		`{"ts":"`+tsAgo(-48*time.Hour)+`","tool":"Read","decision":"DENY","reason":"future"}`,
+		`{"ts":"`+tsAgo(time.Hour)+`","tool":"Read","decision":"DENY","reason":"current"}`,
+		`{"ts":"`+tsAgo(8*24*time.Hour)+`","tool":"Read","decision":"DENY","reason":"previous"}`,
+	)
+	c := StatsClient{&Client{}}
+	ctx := context.Background()
+	for period, want := range map[string]int{"24h": 1, "7d": 1, "30d": 2, "all": 3} {
+		result, err := c.Timeseries(ctx, period, "1d")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Timeseries) != want {
+			t.Errorf("%s: got %d buckets, want %d", period, len(result.Timeseries), want)
+		}
+	}
+	drift, err := c.Drift(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if drift.TotalCurrent != 1 || drift.TotalPrevious != 1 {
+		t.Errorf("drift=%+v", drift)
+	}
+	out := securityInsightsWithRateLimit(t, 2)
+	if out["scanned"].(float64) != 2 {
+		t.Errorf("scanned=%v", out["scanned"])
+	}
+	all, err := c.Get(ctx)
+	if err != nil || all.TotalCalls != 3 {
+		t.Errorf("history=%d err=%v", all.TotalCalls, err)
+	}
+}

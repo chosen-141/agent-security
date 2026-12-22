@@ -137,6 +137,10 @@ solongate range short            every commit on the branch
 solongate range long             tagged releases only, reliable (the default)
 ```
 
+The live view keeps separate calls with the same millisecond timestamp,
+including calls that arrive on different polls. Its activity pulse counts
+each new call once.
+
 ## Supported agents
 
 <table cellspacing="0" cellpadding="0" border="0" align="center">

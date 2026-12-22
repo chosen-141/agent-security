@@ -137,6 +137,11 @@ solongate range short            every commit on the branch
 solongate range long             tagged releases only, reliable (the default)
 ```
 
+Local `solongate watch` compares successive 128 KiB tails of the log. It
+can show calls written in the same millisecond and calls appended out of
+time order. A burst that moves past the tail between polls can still be
+missed. Use `solongate audit` to look back through the log.
+
 ## Supported agents
 
 <table cellspacing="0" cellpadding="0" border="0" align="center">

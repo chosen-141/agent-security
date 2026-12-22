@@ -131,7 +131,7 @@ func RunWatch(ctx context.Context, c *client.Client, p cliutil.ParsedArgs) (int,
 		}
 	}
 
-	var lastLocalTS int64
+	var local localWatch
 	seen := map[string]bool{}
 	first := true
 
@@ -140,11 +140,7 @@ func RunWatch(ctx context.Context, c *client.Client, p cliutil.ParsedArgs) (int,
 			return
 		}
 		file := config.LocalLogFile()
-		rows := readLocalRows(file, lastLocalTS)
-		if len(rows) > 0 {
-
-			lastLocalTS = rows[len(rows)-1].At
-		}
+		rows := local.poll(file)
 		if !first {
 			emit(rows)
 		}
@@ -245,15 +241,30 @@ func printWatchRow(r watchRow, jsonOut bool) {
 		dlp + term.Dim + cliutil.PadRight(cliutil.Truncate(agent, 12), 13) + r.Detail + term.Reset)
 }
 
-func readLocalRows(file string, after int64) []watchRow {
+// A write can land after a poll with the same timestamp as a row already printed.
+// Remember only the previous tail. Counts distinguish repeated, byte-identical calls.
+type localWatch struct {
+	previous map[string]int
+}
+
+func (w *localWatch) poll(file string) []watchRow {
+	lines := tailLines(file, watchTailBytes)
+	if lines == nil {
+		return nil
+	} // A missing file during rotation is not an empty log.
+	counts := make(map[string]int, len(lines))
 	var rows []watchRow
-	for _, line := range tailLines(file, watchTailBytes) {
+	for _, line := range lines {
+		counts[line]++
+		if counts[line] <= w.previous[line] {
+			continue
+		}
 		var j map[string]json.RawMessage
 		if json.Unmarshal([]byte(line), &j) != nil {
 			continue
 		}
 		at, ok := parseTimestamp(jsonString(j["ts"]))
-		if !ok || at <= after {
+		if !ok || at <= 0 {
 			continue
 		}
 		tool := jsonString(j["tool"])
@@ -275,6 +286,7 @@ func readLocalRows(file string, after int64) []watchRow {
 			DLP:        jsonTruthy(j["dlp"]),
 		})
 	}
+	w.previous = counts
 	return rows
 }
 
@@ -306,7 +318,7 @@ func tailLines(file string, maxBytes int64) []string {
 	if start > 0 && !precededByNewline(f, start) {
 		split = split[1:]
 	}
-	var lines []string
+	lines := make([]string, 0, len(split))
 	for _, l := range split {
 		if l != "" {
 			lines = append(lines, l)

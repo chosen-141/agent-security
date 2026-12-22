@@ -402,3 +402,46 @@ func TestNoteln(t *testing.T) {
 		t.Errorf("Noteln with long text produced %d line(s), want more than one", len(lines))
 	}
 }
+func TestTerminalColumns(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		width int
+	}{
+		{"東京", 4},
+		{"a界ｶ", 4},
+		{"e\u0301", 1},
+		{"👩‍💻", 2},
+		{"\x1b[31m赤\x1b[0m", 2},
+	} {
+		if got := DisplayWidth(tc.text); got != tc.width {
+			t.Errorf("width of %q = %d, want %d", tc.text, got, tc.width)
+		}
+		if got := PadRight(tc.text, tc.width+1); got != tc.text+" " {
+			t.Errorf("padding %q by one column gave %q", tc.text, got)
+		}
+	}
+}
+
+func TestTruncateKeepsWholeGraphemes(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		width int
+		want  string
+	}{
+		{"a界bc", 3, "a…"},
+		{"a界bc", 4, "a界…"},
+		{"e\u0301bc", 2, "e\u0301…"},
+		{"👩‍💻abc", 3, "👩‍💻…"},
+		{"東京", 4, "東京"},
+		{"東京", 1, "…"},
+		{"東京", 0, ""},
+	} {
+		if got := Truncate(tc.text, tc.width); got != tc.want {
+			t.Errorf("Truncate(%q, %d) = %q, want %q", tc.text, tc.width, got, tc.want)
+		}
+	}
+	colored := Truncate("\x1b[31m東京駅\x1b[0m", 3)
+	if DisplayWidth(colored) != 3 || !strings.Contains(colored, "東") || !strings.Contains(colored, "\x1b[0m") {
+		t.Errorf("truncated colored text lost a character or its reset: %q", colored)
+	}
+}

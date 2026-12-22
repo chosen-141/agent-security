@@ -195,10 +195,35 @@ func (p *Live) cadence(kind int, every time.Duration, poll func() tea.Cmd) tea.C
 }
 
 func (p *Live) ingestLocal(lines []tui.LocalLogLine) {
+	// A poll can end halfway through a millisecond. Remember how many times each row at
+	// that boundary occurred, including identical calls. Earlier timestamps need no keys.
+	latest := p.lastLocalTS
+	for i := range lines {
+		latest = max(latest, lines[i].At)
+	}
+	seen := make(map[string]int)
+	boundary := make(map[string]int)
 	var fresh []streamItem
 	for _, j := range lines {
-		if j.At <= p.lastLocalTS {
+		if j.At < p.lastLocalTS || j.At <= 0 {
 			continue
+		}
+		if j.At == p.lastLocalTS || j.At == latest {
+			// LocalLogLine contains slices and pointers. Compare parsed values, not their addresses.
+			raw, err := json.Marshal(j)
+			if err != nil {
+				continue
+			}
+			key := string(raw)
+			if j.At == latest {
+				boundary[key]++
+			}
+			if j.At == p.lastLocalTS {
+				seen[key]++
+				if seen[key] <= p.localBoundary[key] {
+					continue
+				}
+			}
 		}
 		detail := ""
 		if len(j.Arguments) > 0 && string(j.Arguments) != "null" {
@@ -243,7 +268,13 @@ func (p *Live) ingestLocal(lines []tui.LocalLogLine) {
 	}
 
 	backfill := p.lastLocalTS == 0
-	p.lastLocalTS = fresh[len(fresh)-1].At
+	if latest == p.lastLocalTS {
+		// An older poll can finish late. It must not reduce the number already consumed.
+		for key, n := range p.localBoundary {
+			boundary[key] = max(boundary[key], n)
+		}
+	}
+	p.lastLocalTS, p.localBoundary = latest, boundary
 	p.local = append(p.local, fresh...)
 	if len(p.local) > 400 {
 		p.local = p.local[len(p.local)-400:]

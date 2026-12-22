@@ -450,3 +450,28 @@ func TestPollLocalNoRingFileYieldsNilRing(t *testing.T) {
 		t.Errorf("ring = %+v, want nil when no ring file exists", msg.ring)
 	}
 }
+
+func TestIngestLocalBoundaryKeepsOccurrenceCounts(t *testing.T) {
+	p := &Live{}
+	a := tui.LocalLogLine{At: 100, Tool: "Read", SessionID: "left", EvaluationTimeMs: f64(3)}
+	b := a
+	b.SessionID = "right"
+	p.ingestLocal([]tui.LocalLogLine{a})
+	// The old row has scrolled out of this poll. The new one has the same millisecond and tool.
+	p.ingestLocal([]tui.LocalLogLine{b})
+	p.ingestLocal([]tui.LocalLogLine{a, b, b})
+	p.ingestLocal([]tui.LocalLogLine{a, b, b})
+	if len(p.local) != 3 || p.local[1].Session != "right" || p.local[1].ID == p.local[2].ID || p.pulseCalls != 2 {
+		t.Fatalf("local=%+v calls=%d, want three distinct rows and two new calls", p.local, p.pulseCalls)
+	}
+}
+
+func TestIngestLocalUnsortedPollNeverMovesBoundaryBack(t *testing.T) {
+	p := &Live{}
+	rows := []tui.LocalLogLine{{At: 400, Tool: "Write"}, {At: 200, Tool: "Read"}}
+	p.ingestLocal(rows)
+	p.ingestLocal(rows)
+	if p.lastLocalTS != 400 || len(p.local) != 2 {
+		t.Fatalf("boundary=%d rows=%d", p.lastLocalTS, len(p.local))
+	}
+}

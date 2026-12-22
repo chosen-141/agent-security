@@ -100,12 +100,13 @@ type Live struct {
 	inspectScroll int
 	layersScroll  int
 
-	notified    map[string]bool
-	openedAt    int64
-	lastLocalTS int64
-	localSeq    int
-	pausedUntil int64
-	netFails    int
+	notified      map[string]bool
+	openedAt      int64
+	lastLocalTS   int64
+	localBoundary map[string]int
+	localSeq      int
+	pausedUntil   int64
+	netFails      int
 
 	insights       insightsBits
 	insightsLoaded bool

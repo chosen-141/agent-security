@@ -112,12 +112,9 @@ func TestReadLocalRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	after, ok := parseTimestamp("2025-06-01T00:00:00Z")
-	if !ok {
-		t.Fatal("test setup: could not parse the `after` boundary")
-	}
-
-	rows := readLocalRows(file, after)
+	// Prime the watcher with the historical line. A poll is a tail snapshot, not an ordered clock.
+	w := localWatch{previous: map[string]int{`{"ts":"2025-01-01T00:00:00Z","tool":"Old","decision":"ALLOW"}`: 1}}
+	rows := w.poll(file)
 	if len(rows) != 2 {
 		t.Fatalf("got %d rows, want 2 (the malformed line skipped, the too-old line filtered)", len(rows))
 	}
@@ -480,7 +477,8 @@ func TestRunWatchPrintsEachCallOnce(t *testing.T) {
 	stamp := func(d time.Duration) string {
 		return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z")
 	}
-	old := `{"ts":"` + stamp(-time.Hour) + `","tool":"Read","decision":"ALLOW"}` + "\n"
+	at := stamp(-time.Hour)
+	old := `{"ts":"` + at + `","tool":"Read","decision":"ALLOW"}` + "\n"
 	if err := os.WriteFile(file, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +495,8 @@ func TestRunWatchPrintsEachCallOnce(t *testing.T) {
 			appended <- ctx.Err()
 			return
 		}
-		next := old + `{"ts":"` + stamp(0) + `","tool":"Bash","decision":"DENY"}` + "\n"
+		// A new event can arrive after the initial poll with the very same timestamp.
+		next := old + `{"ts":"` + at + `","tool":"Bash","decision":"DENY"}` + "\n"
 		appended <- os.WriteFile(file, []byte(next), 0o644)
 	}()
 
@@ -525,4 +524,33 @@ func TestRunWatchPrintsEachCallOnce(t *testing.T) {
 	if rows[0].Tool != "Bash" || rows[0].Source != "local" {
 		t.Errorf("row = %+v, want the new Bash call from the local log", rows[0])
 	}
+}
+
+func TestLocalWatchCountsRepeatedLinesAcrossPolls(t *testing.T) {
+	var w localWatch
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	const one = `{"ts":"2026-01-01T12:00:00Z","tool":"Read"}` + "\n"
+	const late = `{"ts":"2026-01-01T11:59:59Z","tool":"Write"}` + "\n"
+	poll := func(data string, want int) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if rows := w.poll(path); len(rows) != want {
+			t.Fatalf("got %d rows, want %d for %q", len(rows), want, data)
+		}
+	}
+	poll(one, 1)
+	poll(one+one+late, 2)
+	poll(one+one+late, 0)
+	if rows := w.poll(path + ".missing"); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	poll(one+one+late, 0)
+	poll(late, 0)
+	if len(w.previous) != 1 {
+		t.Fatalf("retained %d distinct entries after rotation", len(w.previous))
+	}
+	poll("", 0)
+	poll(one, 1)
 }

@@ -50,7 +50,7 @@ func (p *Settings) key(k tea.KeyMsg) tea.Cmd {
 		return p.activate(cur)
 	case s == "e" && cur.kind == "ll-path":
 		return p.activate(cur)
-	case s == "d" && cur.kind == "guard":
+	case s == "d" && cur.kind == "guard" && p.guardErr == nil:
 		if p.installBusy {
 			return nil
 		}
@@ -78,6 +78,10 @@ func (p *Settings) beginInput(value string) {
 }
 
 func (p *Settings) activate(r setRow) tea.Cmd {
+	// A failed reload leaves the previous value in memory. Do not toggle it as if it were current.
+	if p.loadError(r.kind) != nil {
+		return nil
+	}
 	switch r.kind {
 	case "range":
 
@@ -192,6 +196,9 @@ func (p *Settings) submitInput() tea.Cmd {
 
 	switch which {
 	case "path":
+		if p.localErr != nil {
+			return nil
+		}
 		enabled := p.haveLocal && p.local.Enabled && v != ""
 		label := "path cleared (logging to the default folder)"
 		if v != "" {

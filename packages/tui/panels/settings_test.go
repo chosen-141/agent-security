@@ -414,3 +414,59 @@ func TestCurrentClampsSelection(t *testing.T) {
 		t.Errorf("current() with out-of-range sel=%q, want range (last row)", got)
 	}
 }
+
+func TestSettingsLoaderFailuresStayOnTheirOwnRows(t *testing.T) {
+	p := newTestSettings(t)
+	p.cols, p.rows = 120, 40
+	ctx := settingsCtx(p)
+	p.Update(setLocalMsg{genTag: p.tag(), data: client.LocalLogsConfig{Path: "/logs"}}, ctx)
+	p.Update(setGuardMsg{genTag: p.tag(), err: errors.New("guard unavailable")}, ctx)
+	p.Update(setSelfMsg{genTag: p.tag(), err: errors.New("status unavailable")}, ctx)
+	view := p.View(ctx)
+	for _, text := range []string{"/logs", "guard unavailable", "status unavailable", "doctor"} {
+		if !strings.Contains(view, text) {
+			t.Errorf("missing %q in %q", text, view)
+		}
+	}
+	p.Update(setGuardMsg{genTag: p.tag(), data: client.GuardStatus{Latest: 42}}, ctx)
+	p.Update(setLocalMsg{genTag: p.tag(), err: errors.New("log read failed")}, ctx)
+	view = p.View(ctx)
+	if strings.Contains(view, "guard unavailable") || strings.Contains(view, "/logs") || !strings.Contains(view, "latest v42") || !strings.Contains(view, "log read failed") {
+		t.Fatalf("after refresh: %q", view)
+	}
+}
+
+func TestSettingsIgnoresResultsFromEarlierMounts(t *testing.T) {
+	p := newTestSettings(t)
+	p.gen = 3
+	for _, tag := range []genTag{{gen: 2, tok: p.tok}, {gen: 3, tok: p.tok + 1}} {
+		ctx := settingsCtx(p)
+		p.Update(setLocalMsg{genTag: tag, data: client.LocalLogsConfig{Path: "/stale"}}, ctx)
+		p.Update(setGuardMsg{genTag: tag, err: errors.New("old")}, ctx)
+		p.Update(setSelfMsg{genTag: tag, data: true}, ctx)
+		p.Update(setProtectedMsg{genTag: tag, rows: []protectedLine{{path: "old"}}}, ctx)
+		if p.haveLocal || p.haveSelf || p.guardErr != nil || len(p.protected) > 0 {
+			t.Fatalf("accepted stale load %+v", tag)
+		}
+	}
+}
+
+func TestSettingsFailedReloadBlocksStaleActionsUntilRecovery(t *testing.T) {
+	p := newTestSettings(t)
+	ctx := settingsCtx(p)
+	for _, err := range []error{nil, errors.New("read failed")} {
+		p.Update(setLocalMsg{genTag: p.tag(), err: err}, ctx)
+		p.Update(setSelfMsg{genTag: p.tag(), err: err}, ctx)
+		p.Update(setGuardMsg{genTag: p.tag(), err: err}, ctx)
+	}
+	for _, kind := range []string{"ll-enabled", "ll-path", "self", "guard"} {
+		if p.activate(setRow{kind: kind}) != nil || p.editing != "" || p.busy || p.installBusy {
+			t.Fatalf("accepted stale %s", kind)
+		}
+	}
+	p.Update(setLocalMsg{genTag: p.tag()}, ctx)
+	p.activate(setRow{kind: "ll-path"})
+	if p.editing != "path" {
+		t.Fatalf("recovery did not restore path editing")
+	}
+}

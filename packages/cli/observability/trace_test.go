@@ -289,3 +289,42 @@ func TestRunTraceWithMatchingRecords(t *testing.T) {
 		}
 	})
 }
+func TestReadTraceRingResumesAfterOversizedLines(t *testing.T) {
+	dir := t.TempDir()
+	// A fragment at the end of an oversized line must not become a record.
+	chunk := strings.Repeat("x", 1<<20)
+	content := strings.Join([]string{
+		`{"ts":1}`,
+		chunk + chunk + `{"ts":99}`,
+		`{"ts":2,"tool":"` + chunk + `"}`,
+		`{"ts":3,"tool":"first"}` + "\r",
+		`{"ts":3,"tool":"second"}`,
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(dir, ".eval-ring.jsonl"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := readTraceRing(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 3 || recs[0].Tool != "first" || recs[1].Tool != "second" || recs[2].TS != 1 {
+		t.Fatalf("expected both newer calls and the original call, got %d records", len(recs))
+	}
+}
+
+func TestTraceRecordSizeBoundary(t *testing.T) {
+	dir := t.TempDir()
+	const limit = 1 << 20
+	const record = `{"ts":123}`
+	atLimit := record + strings.Repeat(" ", limit-len(record)-1) + "\n"
+	content := atLimit + " " + atLimit + atLimit + strings.Repeat(" ", limit+1)
+	if err := os.WriteFile(filepath.Join(dir, ".eval-ring.jsonl"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var recs []traceRecord
+	var err error
+	warning := captureFD(t, 2, func() { recs, err = readTraceRing(dir) })
+	if err != nil || len(recs) != 2 || !strings.Contains(warning, "skipped 2") {
+		t.Fatalf("records = %d, err = %v, warning = %q", len(recs), err, warning)
+	}
+}

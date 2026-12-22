@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -59,18 +60,41 @@ func readTraceRing(dir string) ([]traceRecord, error) {
 	}
 	defer f.Close()
 
+	// Keep the 1 MiB record limit. A Scanner stops at the first oversized
+	// line, hiding every newer call in the ring. Drain only that line.
+	const maxRecord = 1 << 20
+	reader := bufio.NewReaderSize(f, 64*1024)
 	var out []traceRecord
-	s := bufio.NewScanner(f)
-	s.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for s.Scan() {
-		line := strings.TrimSpace(s.Text())
-		if line == "" {
+	var line []byte
+	skipped := 0
+	oversized := false
+	for {
+		part, err := reader.ReadSlice('\n')
+		if err != nil && err != bufio.ErrBufferFull && err != io.EOF {
+			return nil, err
+		}
+		if !oversized {
+			if len(line)+len(part) > maxRecord {
+				oversized = true
+				skipped++
+			} else {
+				line = append(line, part...)
+			}
+		}
+		if err == bufio.ErrBufferFull {
 			continue
 		}
 		var r traceRecord
-		if json.Unmarshal([]byte(line), &r) == nil {
+		if !oversized && len(line) > 0 && json.Unmarshal(line, &r) == nil {
 			out = append(out, r)
 		}
+		if err == io.EOF {
+			break
+		}
+		line, oversized = line[:0], false
+	}
+	if skipped > 0 {
+		cliutil.Errln("  trace: skipped " + strconv.Itoa(skipped) + " record(s) larger than 1 MiB.")
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].TS > out[j].TS })
 	return out, nil
@@ -89,6 +113,9 @@ func readAllTraceRings() []traceRecord {
 		}
 		rs, err := readTraceRing(filepath.Join(root, e.Name()))
 		if err != nil {
+			if !os.IsNotExist(err) {
+				cliutil.Errln("  trace: could not read a project ring. Results may be incomplete.")
+			}
 			continue
 		}
 		out = append(out, rs...)

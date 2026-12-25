@@ -137,6 +137,10 @@ solongate range short            every commit on the branch
 solongate range long             tagged releases only, reliable (the default)
 ```
 
+Time windows in `solongate stats timeseries`, `stats drift` and the insights
+panel end at the time of the report. After a clock correction, entries dated
+in the future still appear in the overview and `stats timeseries --period all`.
+
 ## Supported agents
 
 <table cellspacing="0" cellpadding="0" border="0" align="center">

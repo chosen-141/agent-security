@@ -84,7 +84,8 @@ func (s StatsClient) Timeseries(ctx context.Context, period, granularity string)
 	}
 	buckets := map[int64]*bucket{}
 	for _, r := range readLog() {
-		if r.at <= 0 || r.at < since {
+		// A clock correction can put a log entry ahead of now. Only "all" includes the whole log.
+		if r.at <= 0 || r.at < since || (span > 0 && r.at > now) {
 			continue
 		}
 		key := (r.at / bucketMS) * bucketMS
@@ -146,7 +147,7 @@ func (s StatsClient) Drift(ctx context.Context, days int) (Drift, error) {
 	}
 	current, previous := map[string]*agg{}, map[string]*agg{}
 	for _, r := range readLog() {
-		if r.at <= 0 || r.Decision != "DENY" {
+		if r.at <= 0 || r.at > now || r.Decision != "DENY" {
 			continue
 		}
 		age := now - r.at
@@ -246,7 +247,7 @@ func (s StatsClient) SecurityInsights(ctx context.Context, days int) (json.RawMe
 	dlpHits := []map[string]any{}
 	scanned := 0
 	for _, r := range readLog() {
-		if r.at <= 0 || now-r.at > span {
+		if r.at <= 0 || r.at > now || now-r.at > span {
 			continue
 		}
 		scanned++

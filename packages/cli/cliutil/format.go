@@ -11,9 +11,10 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/solongate/agent-security/packages/core/term"
 )
@@ -121,25 +122,16 @@ func DecisionColor(decision string) string {
 	return Dim(d)
 }
 
-var ansi = regexp.MustCompile(`\x1b\[[0-9;]*m`)
-
 func DisplayWidth(s string) int {
-	n := 0
-	for _, r := range ansi.ReplaceAllString(s, "") {
-		if r > 0xFFFF {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
+	return ansi.StringWidth(s)
 }
 
 func PadRight(s string, n int) string {
-	if DisplayWidth(s) >= n {
+	width := DisplayWidth(s)
+	if width >= n {
 		return s
 	}
-	return s + strings.Repeat(" ", n-DisplayWidth(s))
+	return s + strings.Repeat(" ", n-width)
 }
 
 func Table(headers []string, rows [][]string) {
@@ -183,24 +175,10 @@ func Cell(r []string, i int) string {
 }
 
 func Truncate(s string, n int) string {
-	if DisplayWidth(s) <= n {
-		return s
+	if n <= 0 {
+		return ""
 	}
-	limit := max(0, n-1)
-	var b strings.Builder
-	used := 0
-	for _, r := range s {
-		w := 1
-		if r > 0xFFFF {
-			w = 2
-		}
-		if used+w > limit {
-			break
-		}
-		b.WriteRune(r)
-		used += w
-	}
-	return b.String() + "…"
+	return ansi.Truncate(s, n, "…")
 }
 
 var sparkBlocks = []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}
